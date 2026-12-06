@@ -23,16 +23,18 @@ Each date is fitted from scratch over every match up to and including it. A matc
 added at one date therefore changes that date and every later one, which is why the
 rescore covers a range rather than just the new dates.
 
-Rankings are expanded into adjacent pairs only — a five-album match yields four
-pairwise results, not ten.
-
-The fitting itself is done by the separate score Lambda, one invocation per date,
-with `SD` and `UNIT_WIN_PROB` passed through.
+The fitting itself is done by the separate score Lambda,
+[toa-lambda-match-score](https://github.com/tournament-of-albums/toa-lambda-match-score),
+one invocation per date. Each match is sent whole, as its finishing order, with `SD` and
+`UNIT_WIN_PROB` passed through. The request names no model, so the score Lambda uses its own
+`MODEL` env var, set from the Terraform variable `score_model`. That variable is the one place
+the scoring model is chosen. The Lambda echoes the model it used, and it is logged with each
+date.
 
 ## Warm starts
 
-Each date is uses the previous datet's scores as an initial value (passed to the
-score Lambda as [`initial_strengths`](https://github.com/tournament-of-albums/toa-lambda-score#payload)).
+Each date uses the previous date's scores as an initial value (passed to the
+score Lambda as [`initial_scores`](https://github.com/tournament-of-albums/toa-lambda-match-score#payload)).
 
 The dates are split into contiguous chunks of `CHUNK_SIZE`, and chaining happens strictly
 within a chunk: each chunk's first date starts cold, and every date after it is seeded by

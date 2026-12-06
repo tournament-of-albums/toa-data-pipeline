@@ -1,14 +1,17 @@
+import json
 import threading
 import time
 from datetime import date, timedelta
 
+import numpy as np
 import pandas as pd
 import pytest
-from toa.columns import ScoresCol
+from toa.columns import ResultsCol, ScoresCol
 from update import (
     CHUNK_SIZE,
     assemble_updated_scores,
     chunk_dates,
+    matches_up_to,
     score_chunk,
     score_dates,
     select_dates_to_rescore,
@@ -496,3 +499,55 @@ def test_assemble_does_not_mutate_kept():
     kept = make_scores_df([("a", 1.0, 0.5, "2024-01-01")])
     assemble_updated_scores(kept, NEW_ROWS)
     assert len(kept) == 1
+
+
+# ── matches_up_to ──────────────────────────────────────────────────────────────
+
+
+def make_results_df(rows):
+    """A consolidated-results frame. Each `order` is a numpy array, as it is
+    after a Parquet round trip."""
+    return pd.DataFrame(
+        [
+            {ResultsCol.MATCH_ID: m, ResultsCol.DATE: d, ResultsCol.ORDER: np.array(o)}
+            for m, d, o in rows
+        ]
+    )
+
+
+RESULTS = make_results_df(
+    [
+        ("m1", "2024-01-01", ["a", "b", "c"]),
+        ("m2", "2024-02-01", ["c", "a"]),
+        ("m3", "2024-02-01", ["b", "d", "a", "c"]),
+        ("m4", "2024-03-01", ["d", "b"]),
+    ]
+)
+
+
+def test_matches_up_to_includes_the_date_and_excludes_later_ones():
+    assert [m["match_id"] for m in matches_up_to(RESULTS, "2024-02-01")] == [
+        "m1",
+        "m2",
+        "m3",
+    ]
+
+
+def test_matches_up_to_keeps_each_order_and_the_frame_order():
+    assert matches_up_to(RESULTS, "2024-03-01") == [
+        {"match_id": "m1", "order": ["a", "b", "c"]},
+        {"match_id": "m2", "order": ["c", "a"]},
+        {"match_id": "m3", "order": ["b", "d", "a", "c"]},
+        {"match_id": "m4", "order": ["d", "b"]},
+    ]
+
+
+def test_matches_up_to_returns_plain_lists_that_json_can_serialize():
+    matches = matches_up_to(RESULTS, "2024-03-01")
+    assert all(type(m["order"]) is list for m in matches)
+    assert all(type(a) is str for m in matches for a in m["order"])
+    json.dumps({"matches": matches})
+
+
+def test_matches_up_to_before_the_first_date_is_empty():
+    assert matches_up_to(RESULTS, "2023-12-31") == []

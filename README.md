@@ -68,6 +68,6 @@ alongside this repo.
 These live in their own repositories.
 
 - [toa-lambda-layer-common](https://github.com/tournament-of-albums/toa-lambda-layer-common) — shared layer attached to every Lambda here: logging, column names, S3 paths.
-- [toa-lambda-score](https://github.com/tournament-of-albums/toa-lambda-score) — computes the album scores, invoked by scores-updater once per date being scored.
+- [toa-lambda-match-score](https://github.com/tournament-of-albums/toa-lambda-match-score) — computes the album scores from whole matches, invoked by scores-updater once per date being scored.
 - [toa-api](https://github.com/tournament-of-albums/toa-api) — read-only API serving the DynamoDB tables dynamodb-writer populates.
 

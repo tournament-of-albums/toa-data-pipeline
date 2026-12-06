@@ -9,6 +9,7 @@ from toa.logging import Domain, get_logger
 from toa.paths import RESULTS_CONSOLIDATED_KEY, SCORES_KEY
 from update import (
     assemble_updated_scores,
+    matches_up_to,
     score_dates,
     select_dates_to_rescore,
     select_scores_to_keep,
@@ -27,17 +28,15 @@ lambda_client = boto3.client("lambda")
 logger = get_logger(name="scores-updater", domain=Domain.SCORING_PIPELINE)
 
 
-def expand_pairs(match_id, order):
-    return [
-        {"winner": order[i], "loser": order[i + 1], "match_id": match_id}
-        for i in range(len(order) - 1)
-    ]
+def invoke_score_lambda(matches, initial_scores=None):
+    """The score Lambda's parsed response body: `model` and `scores`.
 
-
-def invoke_score_lambda(pairs, initial_strengths=None):
-    body = {"results": pairs, "sd": SD, "unit_win_prob": UNIT_WIN_PROB}
-    if initial_strengths:
-        body["initial_strengths"] = initial_strengths
+    `model` is left out of the request, so the Lambda uses its own MODEL env
+    var, the one place the scoring model is chosen.
+    """
+    body = {"matches": matches, "sd": SD, "unit_win_prob": UNIT_WIN_PROB}
+    if initial_scores:
+        body["initial_scores"] = initial_scores
     response = lambda_client.invoke(
         FunctionName=SCORE_FUNCTION_NAME,
         Payload=json.dumps(body),
@@ -49,31 +48,28 @@ def invoke_score_lambda(pairs, initial_strengths=None):
         raise RuntimeError(
             f"Score Lambda returned {payload['statusCode']}: {payload.get('body')}"
         )
-    return json.loads(payload["body"])["scores"]
+    return json.loads(payload["body"])
 
 
-def score_date(consolidated, date, initial_strengths=None):
+def score_date(consolidated, date, initial_scores=None):
     """Fit one date over every match up to and including it.
 
     Reads `consolidated` but never mutates it, so several of these can run at
     once against the same DataFrame.
 
-    `initial_strengths` is the previous date's scores, if available.
+    `initial_scores` is the previous date's scores, if available.
     """
-    subset = consolidated[consolidated[ResultsCol.DATE] <= date]
-    pairs = []
-    for match_id, order in zip(subset[ResultsCol.MATCH_ID], subset[ResultsCol.ORDER]):
-        pairs.extend(expand_pairs(match_id, order))
-
-    scored = invoke_score_lambda(pairs, initial_strengths)
+    response = invoke_score_lambda(matches_up_to(consolidated, date), initial_scores)
+    scored = response["scores"]
     for row in scored:
         row[ScoresCol.DATE] = date
     logger.info(
         "scored date",
         extra={
             "date": date,
+            "model": response["model"],
             "num_scores": len(scored),
-            "num_initial_strengths": len(initial_strengths or []),
+            "num_initial_scores": len(initial_scores or []),
         },
     )
     return scored

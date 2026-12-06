@@ -2,12 +2,28 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import pandas as pd
-from toa.columns import ScoresCol
+from toa.columns import ResultsCol, ScoresCol
 
 # How many dates are chained together off a single cold start. We use a fixed
 # CHUNK_SIZE so that the results don't vary (because of rounding) on the number
 # of executors.
 CHUNK_SIZE = 20
+
+
+def matches_up_to(consolidated: pd.DataFrame, date: str) -> list[dict]:
+    """Every match played on or before `date`, as the score Lambda takes them.
+
+    Each row becomes `{"match_id": ..., "order": [...]}`, in the frame's order.
+    `order` comes back from Parquet as a numpy array, which json can't serialize,
+    so it is converted to a plain list of str.
+    """
+    subset = consolidated[consolidated[ResultsCol.DATE] <= date]
+    return [
+        {"match_id": str(match_id), "order": [str(album_id) for album_id in order]}
+        for match_id, order in zip(
+            subset[ResultsCol.MATCH_ID], subset[ResultsCol.ORDER]
+        )
+    ]
 
 
 def select_dates_to_rescore(
